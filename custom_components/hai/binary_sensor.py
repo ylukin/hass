@@ -1,87 +1,116 @@
-"""Platform for HAI Zone integration."""
-# Based on https://github.com/home-assistant/core/blob/8d68f34650eb68470113127b9e1a67d2ae753a5b/homeassistant/components/abode/binary_sensor.py
+"""Zones on an HAI Omni panel."""
 
-import logging
+import probatio
 
-import requests, json
-import voluptuous as vol
-
-import homeassistant.helpers.config_validation as cv
-# Import the device class from the component that you want to support
-# Full list https://github.com/home-assistant/core/blob/dev/homeassistant/components/binary_sensor/__init__.pys
 from homeassistant.components.binary_sensor import (
-    BinarySensorDeviceClass,
     DEVICE_CLASSES_SCHEMA,
+    PLATFORM_SCHEMA as BINARY_SENSOR_PLATFORM_SCHEMA,
+    BinarySensorDeviceClass,
     BinarySensorEntity,
-    PLATFORM_SCHEMA,
 )
-from homeassistant.const import CONF_HOST, CONF_ZONE, CONF_ID, CONF_NAME, CONF_DEVICE_CLASS
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.const import (
+    CONF_DEVICE_CLASS,
+    CONF_HOST,
+    CONF_ID,
+    CONF_NAME,
+    CONF_ZONE,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.entity_platform import (
+    AddConfigEntryEntitiesCallback,
+    AddEntitiesCallback,
+)
+from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-_LOGGER = logging.getLogger(__name__)
+from .const import (
+    CONF_ZONE_ID,
+    SUBENTRY_TYPE_ZONE,
+    ZONE_STATUS_NOT_READY,
+    ZONE_STATUS_SECURE,
+)
+from .coordinator import HaiConfigEntry, HaiCoordinator
+from .entity import HaiZoneEntity
+from .yaml_import import async_import_yaml
 
-# Validation of the user's configuration
-PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
-    vol.Required(CONF_HOST): cv.string,
-    vol.Required(CONF_ZONE): vol.All(cv.ensure_list, [
+PARALLEL_UPDATES = 0
+
+# Accepted only so existing YAML still validates; it is imported into a config entry.
+PLATFORM_SCHEMA = BINARY_SENSOR_PLATFORM_SCHEMA.extend(
+    {
+        probatio.Required(CONF_HOST): cv.string,
+        probatio.Required(CONF_ZONE): probatio.All(
+            probatio.EnsureList(),
+            [
+                {
+                    probatio.Required(CONF_ID): probatio.Coerce(int),
+                    probatio.Required(CONF_NAME): cv.string,
+                    probatio.Required(CONF_DEVICE_CLASS): DEVICE_CLASSES_SCHEMA,
+                }
+            ],
+        ),
+    }
+)
+
+
+async def async_setup_platform(
+    hass: HomeAssistant,
+    config: ConfigType,
+    async_add_entities: AddEntitiesCallback,
+    discovery_info: DiscoveryInfoType | None = None,
+) -> None:
+    """Import the legacy YAML configuration into a config entry."""
+    await async_import_yaml(
+        hass,
+        "binary_sensor",
         {
-            vol.Required(CONF_ID): cv.string,
-            vol.Required(CONF_NAME): cv.string,
-            vol.Required(CONF_DEVICE_CLASS): DEVICE_CLASSES_SCHEMA,
-        }
-    ]),
-})
+            CONF_HOST: config[CONF_HOST],
+            "units": [],
+            "zones": [
+                {
+                    CONF_ZONE_ID: zone[CONF_ID],
+                    CONF_NAME: zone[CONF_NAME],
+                    CONF_DEVICE_CLASS: str(zone[CONF_DEVICE_CLASS]),
+                }
+                for zone in config[CONF_ZONE]
+            ],
+        },
+    )
 
-api_host = ''
-api_url = ''
 
-def setup_platform(hass, config, add_entities, discovery_info=None):
-    """Set up the HAI Zones"""
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: HaiConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up the zones of a config entry."""
+    coordinator = entry.runtime_data
+    for subentry in entry.get_subentries_of_type(SUBENTRY_TYPE_ZONE):
+        async_add_entities(
+            [HaiZone(coordinator, subentry, int(subentry.data[CONF_ZONE_ID]))],
+            config_subentry_id=subentry.subentry_id,
+        )
 
-    api_host = config[CONF_HOST]
-    api_url = 'https://' + str(api_host) + '/api/zone/'
 
-    # Add devices
-    add_entities(HAIZone(zone, api_url) for zone in config[CONF_ZONE])
+class HaiZone(HaiZoneEntity, BinarySensorEntity):
+    """An Omni zone; on means not ready (open, or motion detected)."""
 
-class HAIZone(BinarySensorEntity):
-    """Representation of an HAI Zone."""
-
-    def __init__(self, zone, api_url):
-        """Initialize an HAI Zone."""
-        self._name = zone['name']
-        self._id = zone['id']
-        self._device_class = zone['device_class']
-        self._state = False
-        self._api_url = api_url
+    def __init__(
+        self, coordinator: HaiCoordinator, subentry: ConfigSubentry, number: int
+    ) -> None:
+        """Initialize the zone."""
+        super().__init__(coordinator, subentry, number)
+        if device_class := subentry.data.get(CONF_DEVICE_CLASS):
+            self._attr_device_class = BinarySensorDeviceClass(device_class)
 
     @property
-    def name(self):
-        """Return the name of the zone"""
-        return self._name
-
-    @property
-    def is_on(self):
-        """Return true if the zone is on/open."""
-        return self._state
-
-    def update(self):
-        """
-        Fetch new state data for this zone.
-        Return true if zone is triggered.
-        """
-
-        try:
-            r = requests.get(self._api_url + str(self._id))
-            current_state = r.json()
-        except:
+    def is_on(self) -> bool | None:
+        """Return true if the zone is not ready."""
+        status = self.coordinator.data.zones[self._number].status
+        if status == ZONE_STATUS_SECURE:
             return False
-
-        if current_state["zone_status"] == "Secure":
-            self._state = False
-        elif current_state["zone_status"] == "Not ready":
-            self._state = True
-
-    @property
-    def device_class(self):
-        """Return the class of this device, from component DEVICE_CLASSES."""
-        return self._device_class
+        if status == ZONE_STATUS_NOT_READY:
+            return True
+        # Trouble: the zone's state is not known.
+        return None

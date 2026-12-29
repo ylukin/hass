@@ -1,0 +1,12 @@
+{
+  "entity": {
+    "switch": {
+      "unit": {
+        "default": "mdi:toggle-switch-variant-off",
+        "state": {
+          "on": "mdi:toggle-switch-variant"
+        }
+      }
+    }
+  }
+}

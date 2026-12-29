@@ -1,0 +1,180 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to hai-proxy",
+        "description": "Enter the address of the hai-proxy REST API that talks to your HAI Omni panel. After setup, add each unit and zone from the integration page.",
+        "data": {
+          "host": "Host"
+        },
+        "data_description": {
+          "host": "Host name of hai-proxy (https is assumed), or a full URL such as http://192.168.1.10:7881."
+        }
+      },
+      "reconfigure": {
+        "title": "Change hai-proxy address",
+        "data": {
+          "host": "Host"
+        },
+        "data_description": {
+          "host": "Host name of hai-proxy (https is assumed), or a full URL such as http://192.168.1.10:7881."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to hai-proxy.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This hai-proxy host is already configured.",
+      "reconfigure_successful": "Reconfiguration was successful."
+    }
+  },
+  "config_subentries": {
+    "unit": {
+      "entry_type": "Unit",
+      "initiate_flow": {
+        "user": "Add unit",
+        "reconfigure": "Edit unit"
+      },
+      "step": {
+        "user": {
+          "title": "Add Omni unit",
+          "description": "Add a light or switch controlled by the Omni panel.",
+          "data": {
+            "unit_id": "Unit number",
+            "name": "Name",
+            "unit_type": "Type"
+          },
+          "data_description": {
+            "unit_id": "Unit number as programmed in the Omni panel.",
+            "name": "Leave empty to use the name stored in the panel.",
+            "unit_type": "Dimmable light, on/off light, or a switch for anything else."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit unit {unit_id}",
+          "data": {
+            "name": "Name",
+            "unit_type": "Type"
+          },
+          "data_description": {
+            "unit_type": "Dimmable light, on/off light, or a switch for anything else."
+          }
+        }
+      },
+      "error": {
+        "already_configured": "This unit is already configured.",
+        "unit_not_found": "The Omni panel has no active unit with this number.",
+        "cannot_connect": "Failed to connect to hai-proxy."
+      },
+      "abort": {
+        "reconfigure_successful": "Reconfiguration was successful."
+      }
+    },
+    "zone": {
+      "entry_type": "Zone",
+      "initiate_flow": {
+        "user": "Add zone",
+        "reconfigure": "Edit zone"
+      },
+      "step": {
+        "user": {
+          "title": "Add Omni zone",
+          "description": "Add a security zone (door, window, motion or other sensor) as a binary sensor.",
+          "data": {
+            "zone_id": "Zone number",
+            "name": "Name",
+            "device_class": "Device class"
+          },
+          "data_description": {
+            "zone_id": "Zone number as programmed in the Omni panel.",
+            "name": "Leave empty to use the name stored in the panel.",
+            "device_class": "How the zone is shown, for example door, window or motion."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit zone {zone_id}",
+          "data": {
+            "name": "Name",
+            "device_class": "Device class"
+          }
+        }
+      },
+      "error": {
+        "already_configured": "This zone is already configured.",
+        "zone_not_found": "The Omni panel has no active zone with this number.",
+        "cannot_connect": "Failed to connect to hai-proxy."
+      },
+      "abort": {
+        "reconfigure_successful": "Reconfiguration was successful."
+      }
+    }
+  },
+  "selector": {
+    "unit_type": {
+      "options": {
+        "dimmer": "Dimmable light",
+        "light": "On/off light",
+        "switch": "Switch"
+      }
+    },
+    "device_class": {
+      "options": {
+        "battery": "Battery",
+        "battery_charging": "Battery charging",
+        "carbon_monoxide": "Carbon monoxide",
+        "cold": "Cold",
+        "connectivity": "Connectivity",
+        "door": "Door",
+        "garage_door": "Garage door",
+        "gas": "Gas",
+        "glass_break": "Glass break",
+        "heat": "Heat",
+        "light": "Light",
+        "lock": "Lock",
+        "moisture": "Moisture",
+        "motion": "Motion",
+        "moving": "Moving",
+        "occupancy": "Occupancy",
+        "opening": "Opening",
+        "plug": "Plug",
+        "power": "Power",
+        "presence": "Presence",
+        "problem": "Problem",
+        "running": "Running",
+        "safety": "Safety",
+        "smoke": "Smoke",
+        "sound": "Sound",
+        "tamper": "Tamper",
+        "update": "Update",
+        "vibration": "Vibration",
+        "window": "Window"
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "unit": {
+        "name": "Unit"
+      }
+    }
+  },
+  "exceptions": {
+    "update_failed": {
+      "message": "Could not read any unit or zone from hai-proxy."
+    },
+    "command_failed": {
+      "message": "hai-proxy failed to send the command to unit {number}."
+    },
+    "not_found": {
+      "message": "The Omni panel has no active unit {number}."
+    }
+  },
+  "issues": {
+    "deprecated_yaml_import_issue": {
+      "title": "The HAI {platform} YAML configuration could not be imported",
+      "description": "Importing the `{platform}` configuration of the `hai` platform from `configuration.yaml` failed. Remove it from `configuration.yaml`, restart Home Assistant and set up the HAI Omni integration from the UI."
+    }
+  }
+}

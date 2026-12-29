@@ -1,49 +1,35 @@
 
-The `hai` platform allows you to control [HAI (Leviton) Omni home automation system](https://www.leviton.com/en/products/20a00-2) via [hai-proxy](https://github.com/ylukin/hai-proxy).
+# HAI Omni
 
-Here's an example of `hai` lights and switches in `configuration.yaml` file:
+The `hai` integration controls an [HAI (Leviton) Omni home automation system](https://www.leviton.com/en/products/20a00-2) through [hai-proxy](https://github.com/ylukin/hai-proxy).
 
-```yaml
-light:
-  - platform: hai
-    host: hai.mydomain.com
-    devices:
-      - id: 20
-        name: Living Room
-        is_dimmer: true # defaults to False
-      - id: 30
-        name: Family Room
-switch:
-  - platform: hai
-    host: hai.mydomain.com
-    devices:
-      - id: 75
-        name: Closet Light Timer
-```
+- Omni **units** become lights (dimmable or on/off) or switches.
+- Omni **zones** become binary sensors (door, window, motion, and so on).
 
-Here's an example of `hai` zones in the `configuration.yaml` file: 
+Each unit and zone gets a unique ID and its own device, so names, areas, icons and entity IDs can be managed from the UI.
 
-```yaml
-binary_sensor:
-  - platform: hai
-    host: hai.mydomain.com
-    zone:
-      - id: 10
-        name: Garage Door
-        device_class: garage_door
-      - id: 20
-        name: Front Door
-        device_class: door
-```
+## Setup
 
+1. Copy `custom_components/hai` into your Home Assistant `config/custom_components/` folder and restart.
+2. Go to **Settings > Devices & services > Add integration > HAI Omni**.
+3. Enter the hai-proxy host. A bare host name such as `hai.mydomain.com` means `https://hai.mydomain.com`; a full URL such as `http://192.168.1.10:7881` is also accepted.
+4. On the integration page, use **Add unit** and **Add zone** for each unit and zone. Leave the name empty to use the name stored in the Omni panel. Unit and zone numbers are the ones programmed in the panel.
 
-<dl>	
-  <dt>host:</dt>
-  <dd>description: The host name or IP address of the hai-proxy API (Docker container).</dd> 
-  <dd>required: true</dd>
-  <dd>type: string</dd>
-  <dt>id:</dt>
-  <dd>description: This is the unit/zone ID as configured in the HAI Omni controller. Valid IDs are 1-255. Each unit/zone must have a name assigned to it.</dd>
-  <dd>required: true</dd>
-  <dd>type: integer</dd>
+Use the ⋮ menu next to a unit or zone to rename it or change its type or device class. Use **Reconfigure** on the integration to change the hai-proxy host.
 
+## Migrating from YAML
+
+Earlier versions were set up in `configuration.yaml` (`light:`, `switch:` and `binary_sensor:` entries with `platform: hai`). On the first start with this version, that configuration is imported automatically:
+
+- one config entry is created per hai-proxy host;
+- every device and zone becomes a unit or zone in it, with the same name, so entity IDs such as `light.kitchen_recessed` do not change;
+- a repair issue asks you to remove the `platform: hai` entries from `configuration.yaml`, then restart.
+
+Once imported, the YAML is no longer used. A unit or zone you delete in the UI is imported again on the next restart if it is still in YAML.
+
+## Behavior
+
+- All units and zones are polled every 30 seconds, at most two hai-proxy requests at a time.
+- A unit or zone that hai-proxy cannot read shows as unavailable; the others keep working.
+- A zone reports on when it is *Not ready* and off when *Secure*. A zone in *Trouble* is unknown.
+- Brightness 1–255 maps to Omni levels 1–100%. Turning a dimmer on without a brightness sends the Omni `on` command (full level).
