@@ -1,7 +1,8 @@
 """The HAI Omni integration, talking to the panel through hai-proxy."""
 
-from homeassistant.const import CONF_HOST
+from homeassistant.const import CONF_API_KEY, CONF_HOST
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -17,7 +18,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: HaiConfigEntry) -> None:
     # Registered first: a YAML import may add subentries while setup is running.
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
 
-    client = HaiProxyClient(async_get_clientsession(hass), entry.data[CONF_HOST])
+    if not entry.data.get(CONF_API_KEY):
+        # Entries created before hai-proxy required an API key, or imported from YAML.
+        raise ConfigEntryAuthFailed(
+            translation_domain=DOMAIN, translation_key="api_key_missing"
+        )
+
+    client = HaiProxyClient(
+        async_get_clientsession(hass),
+        entry.data[CONF_HOST],
+        entry.data.get(CONF_API_KEY),
+    )
     coordinator = HaiCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator

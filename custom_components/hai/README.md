@@ -12,10 +12,12 @@ Each unit and zone gets a unique ID and its own device, so names, areas, icons a
 
 1. Copy `custom_components/hai` into your Home Assistant `config/custom_components/` folder and restart.
 2. Go to **Settings > Devices & services > Add integration > HAI Omni**.
-3. Enter the hai-proxy host. A bare host name such as `hai.mydomain.com` means `https://hai.mydomain.com`; a full URL such as `http://192.168.1.10:7881` is also accepted.
+3. Enter the hai-proxy host and API key (one of the tokens in the hai-proxy token file). A bare host name such as `hai.mydomain.com` means `https://hai.mydomain.com`; a full URL such as `http://hai-proxy:7881` is also accepted, but use plain http only on a private network such as a Docker network, since the API key is sent with every request.
 4. On the integration page, use **Add unit** and **Add zone** for each unit and zone. Leave the name empty to use the name stored in the Omni panel. Unit and zone numbers are the ones programmed in the panel.
 
-Use the ⋮ menu next to a unit or zone to rename it or change its type or device class. Use **Reconfigure** on the integration to change the hai-proxy host.
+Use the ⋮ menu next to a unit or zone to rename it or change its type or device class. Use **Reconfigure** on the integration to change the hai-proxy host or API key.
+
+If hai-proxy rejects the API key, or none is configured yet (an entry created before hai-proxy required one, or imported from YAML), Home Assistant shows a re-authentication prompt asking for the key.
 
 ## Migrating from YAML
 

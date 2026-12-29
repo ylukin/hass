@@ -9,7 +9,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .api import HaiProxyError, HaiProxyNotFoundError
+from .api import HaiProxyAuthError, HaiProxyError, HaiProxyNotFoundError
 from .const import DOMAIN, UNIT_STATUS_LEVEL_0, UNIT_STATUS_OFF
 from .coordinator import HaiCoordinator
 
@@ -50,6 +50,11 @@ def hai_command[_T: HaiEntity, **_P](
     async def wrapper(self: _T, *args: _P.args, **kwargs: _P.kwargs) -> None:
         try:
             await func(self, *args, **kwargs)
+        except HaiProxyAuthError as err:
+            self.coordinator.config_entry.async_start_reauth(self.hass)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="auth_failed"
+            ) from err
         except HaiProxyNotFoundError as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

@@ -1,5 +1,6 @@
 """Config flow for the HAI Omni integration."""
 
+from collections.abc import Mapping
 import logging
 from types import MappingProxyType
 from typing import Any, override
@@ -16,12 +17,19 @@ from homeassistant.config_entries import (
     ConfigSubentryFlow,
     SubentryFlowResult,
 )
-from homeassistant.const import CONF_DEVICE_CLASS, CONF_HOST, CONF_NAME, Platform
+from homeassistant.const import (
+    CONF_API_KEY,
+    CONF_DEVICE_CLASS,
+    CONF_HOST,
+    CONF_NAME,
+    Platform,
+)
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er, selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import (
+    HaiProxyAuthError,
     HaiProxyClient,
     HaiProxyError,
     HaiProxyNotFoundError,
@@ -42,7 +50,33 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-HOST_SCHEMA = probatio.Schema({probatio.Required(CONF_HOST): selector.TextSelector()})
+API_KEY_SELECTOR = selector.TextSelector(
+    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+)
+USER_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(CONF_HOST): selector.TextSelector(),
+        probatio.Required(probatio.Secret(CONF_API_KEY)): API_KEY_SELECTOR,
+    }
+)
+RECONFIGURE_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(CONF_HOST): selector.TextSelector(),
+        # Left empty, the current key is kept.
+        probatio.Optional(probatio.Secret(CONF_API_KEY)): API_KEY_SELECTOR,
+    }
+)
+REAUTH_SCHEMA = probatio.Schema(
+    {probatio.Required(probatio.Secret(CONF_API_KEY)): API_KEY_SELECTOR}
+)
+
+
+def _without_api_key(data: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Return form values to suggest again, never including the API key."""
+    if data is None:
+        return None
+    return {key: value for key, value in data.items() if key != CONF_API_KEY}
+
 
 NUMBER_SELECTOR = selector.NumberSelector(
     selector.NumberSelectorConfig(
@@ -118,14 +152,17 @@ class HaiConfigFlow(ConfigFlow, domain=DOMAIN):
             SUBENTRY_TYPE_ZONE: ZoneSubentryFlow,
         }
 
-    async def _async_validate_host(self, host: str) -> str | None:
-        """Return an error key, or None if hai-proxy answers at host."""
-        client = HaiProxyClient(async_get_clientsession(self.hass), host)
+    async def _async_validate(self, host: str, api_key: str) -> str | None:
+        """Return an error key, or None if hai-proxy answers at host and accepts the key."""
+        client = HaiProxyClient(async_get_clientsession(self.hass), host, api_key)
         try:
-            # Unit 1 need not exist: a 404 from hai-proxy still proves it is reachable.
+            # Unit 1 need not exist: hai-proxy checks the key before it looks up
+            # the unit, so a 404 still proves it is reachable and the key is valid.
             await client.get_unit(1)
         except HaiProxyNotFoundError:
             return None
+        except HaiProxyAuthError:
+            return "invalid_auth"
         except HaiProxyError:
             return "cannot_connect"
         except Exception:
@@ -143,47 +180,90 @@ class HaiConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for the hai-proxy host."""
+        """Ask for the hai-proxy host and API key."""
         errors: dict[str, str] = {}
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
+            api_key = user_input[CONF_API_KEY].strip()
             if self._entry_for_host(host):
                 return self.async_abort(reason="already_configured")
-            if not (error := await self._async_validate_host(host)):
+            if not (error := await self._async_validate(host, api_key)):
                 return self.async_create_entry(
-                    title=f"HAI Omni ({host})", data={CONF_HOST: host}
+                    title=f"HAI Omni ({host})",
+                    data={CONF_HOST: host, CONF_API_KEY: api_key},
                 )
             errors["base"] = error
 
         return self.async_show_form(
             step_id="user",
-            data_schema=self.add_suggested_values_to_schema(HOST_SCHEMA, user_input),
+            data_schema=self.add_suggested_values_to_schema(
+                USER_SCHEMA, _without_api_key(user_input)
+            ),
             errors=errors,
         )
+
+    def _async_update_and_reload(
+        self, entry: ConfigEntry, data_updates: dict[str, Any]
+    ) -> ConfigFlowResult:
+        """Update the entry and make sure it is reloaded."""
+        if entry.update_listeners:
+            # Loaded: the update listener reloads the entry.
+            return self.async_update_and_abort(entry, data_updates=data_updates)
+        # Setup failed, so the listener is gone; e.g. waiting for a new API key.
+        return self.async_update_reload_and_abort(entry, data_updates=data_updates)
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Change the hai-proxy host."""
+        """Change the hai-proxy host or API key."""
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
+            api_key = (user_input.get(CONF_API_KEY) or "").strip() or entry.data.get(
+                CONF_API_KEY, ""
+            )
             other = self._entry_for_host(host)
             if other and other.entry_id != entry.entry_id:
                 return self.async_abort(reason="already_configured")
-            if not (error := await self._async_validate_host(host)):
-                # The update listener reloads the entry.
-                return self.async_update_and_abort(
-                    entry, data_updates={CONF_HOST: host}
+            if not (error := await self._async_validate(host, api_key)):
+                return self._async_update_and_reload(
+                    entry, {CONF_HOST: host, CONF_API_KEY: api_key}
                 )
             errors["base"] = error
 
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
-                HOST_SCHEMA, user_input or entry.data
+                RECONFIGURE_SCHEMA, _without_api_key(user_input or entry.data)
             ),
+            errors=errors,
+        )
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Ask for a new API key after hai-proxy rejected the current one."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Validate and store the new API key."""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            api_key = user_input[CONF_API_KEY].strip()
+            if not (
+                error := await self._async_validate(entry.data[CONF_HOST], api_key)
+            ):
+                return self._async_update_and_reload(entry, {CONF_API_KEY: api_key})
+            errors["base"] = error
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=REAUTH_SCHEMA,
+            description_placeholders={"host": entry.data[CONF_HOST]},
             errors=errors,
         )
 
@@ -229,8 +309,11 @@ class _HaiSubentryFlow(ConfigSubentryFlow):
     """Shared logic for unit and zone subentries."""
 
     def _client(self) -> HaiProxyClient:
+        entry = self._get_entry()
         return HaiProxyClient(
-            async_get_clientsession(self.hass), self._get_entry().data[CONF_HOST]
+            async_get_clientsession(self.hass),
+            entry.data[CONF_HOST],
+            entry.data.get(CONF_API_KEY),
         )
 
     def _is_configured(self, unique_id: str) -> bool:
@@ -258,6 +341,8 @@ class UnitSubentryFlow(_HaiSubentryFlow):
                     panel_name = (await self._client().get_unit(unit_id)).name
                 except HaiProxyNotFoundError:
                     errors[CONF_UNIT_ID] = "unit_not_found"
+                except HaiProxyAuthError:
+                    errors["base"] = "invalid_auth"
                 except HaiProxyError:
                     errors["base"] = "cannot_connect"
             if not errors:
@@ -341,6 +426,8 @@ class ZoneSubentryFlow(_HaiSubentryFlow):
                     panel_name = (await self._client().get_zone(zone_id)).name
                 except HaiProxyNotFoundError:
                     errors[CONF_ZONE_ID] = "zone_not_found"
+                except HaiProxyAuthError:
+                    errors["base"] = "invalid_auth"
                 except HaiProxyError:
                     errors["base"] = "cannot_connect"
             if not errors:

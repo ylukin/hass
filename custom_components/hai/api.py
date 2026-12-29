@@ -27,6 +27,10 @@ class HaiProxyNotFoundError(HaiProxyError):
     """Raised when the unit or zone is not configured on the Omni panel."""
 
 
+class HaiProxyAuthError(HaiProxyError):
+    """Raised when hai-proxy rejects the API key."""
+
+
 @dataclass(slots=True)
 class UnitState:
     """State of an Omni unit."""
@@ -54,10 +58,14 @@ def base_url_from_host(host: str) -> str:
 class HaiProxyClient:
     """Talk to hai-proxy."""
 
-    def __init__(self, session: aiohttp.ClientSession, host: str) -> None:
+    def __init__(
+        self, session: aiohttp.ClientSession, host: str, api_key: str | None
+    ) -> None:
         """Initialize the client."""
         self._session = session
         self._base_url = base_url_from_host(host)
+        # Entries imported from YAML have no key until the user re-authenticates.
+        self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._semaphore = asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)
 
     async def _request(
@@ -70,11 +78,16 @@ class HaiProxyClient:
                     method,
                     url,
                     json=payload,
+                    headers=self._headers,
+                    # A redirect could carry the API key to another host.
+                    allow_redirects=False,
                     timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
                 ) as resp:
+                    if resp.status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+                        raise HaiProxyAuthError(f"{method} {url} was not authorized")
                     if resp.status == HTTPStatus.NOT_FOUND:
                         raise HaiProxyNotFoundError(f"{path} not found")
-                    if resp.status >= HTTPStatus.BAD_REQUEST:
+                    if resp.status >= HTTPStatus.MULTIPLE_CHOICES:
                         raise HaiProxyError(f"{method} {url} returned {resp.status}")
                     # hai-proxy does not always set a JSON content type.
                     data = await resp.json(content_type=None)
@@ -83,7 +96,7 @@ class HaiProxyClient:
         if not isinstance(data, dict):
             raise HaiProxyError(f"{method} {url} returned {data!r}")
         if "error" in data:
-            # hai-proxy answers 202 with an error body when the panel output can't be parsed.
+            # Older hai-proxy versions answer 202 with an error body.
             raise HaiProxyError(f"{method} {url} returned error {data['error']}")
         _LOGGER.debug("%s %s %s -> %s", method, url, payload, data)
         return data

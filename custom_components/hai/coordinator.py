@@ -6,9 +6,10 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import HaiProxyClient, HaiProxyError, UnitState, ZoneState
+from .api import HaiProxyAuthError, HaiProxyClient, HaiProxyError, UnitState, ZoneState
 from .const import (
     CONF_UNIT_ID,
     CONF_ZONE_ID,
@@ -89,6 +90,11 @@ class HaiCoordinator(DataUpdateCoordinator[HaiData]):
                 _LOGGER.debug("Zone %s update failed: %s", zid, result)
 
         for err in errors:
+            if isinstance(err, HaiProxyAuthError):
+                # Starts the reauth flow and marks every entity unavailable.
+                raise ConfigEntryAuthFailed(
+                    translation_domain=DOMAIN, translation_key="auth_failed"
+                ) from err
             if not isinstance(err, HaiProxyError):
                 raise err
         if not data.units and not data.zones:

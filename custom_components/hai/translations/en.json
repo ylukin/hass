@@ -3,30 +3,43 @@
     "step": {
       "user": {
         "title": "Connect to hai-proxy",
-        "description": "Enter the address of the hai-proxy REST API that talks to your HAI Omni panel. After setup, add each unit and zone from the integration page.",
+        "description": "Enter the address of the hai-proxy REST API that talks to your HAI Omni panel, and its API key. After setup, add each unit and zone from the integration page.",
         "data": {
-          "host": "Host"
+          "host": "Host",
+          "api_key": "API key"
         },
         "data_description": {
-          "host": "Host name of hai-proxy (https is assumed), or a full URL such as http://192.168.1.10:7881."
+          "host": "Host name of hai-proxy (https is assumed), or a full URL such as http://hai-proxy:7881. Use plain http only on a private network such as a Docker network.",
+          "api_key": "One of the tokens in the hai-proxy token file."
         }
       },
       "reconfigure": {
         "title": "Change hai-proxy address",
         "data": {
-          "host": "Host"
+          "host": "Host",
+          "api_key": "API key"
         },
         "data_description": {
-          "host": "Host name of hai-proxy (https is assumed), or a full URL such as http://192.168.1.10:7881."
+          "host": "Host name of hai-proxy (https is assumed), or a full URL such as http://hai-proxy:7881. Use plain http only on a private network such as a Docker network.",
+          "api_key": "Leave empty to keep the current API key."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-enter the hai-proxy API key",
+        "description": "hai-proxy at {host} rejected the API key, or none is set yet. Enter one of the tokens in the hai-proxy token file.",
+        "data": {
+          "api_key": "API key"
         }
       }
     },
     "error": {
       "cannot_connect": "Failed to connect to hai-proxy.",
+      "invalid_auth": "hai-proxy rejected the API key.",
       "unknown": "Unexpected error."
     },
     "abort": {
       "already_configured": "This hai-proxy host is already configured.",
+      "reauth_successful": "Re-authentication was successful.",
       "reconfigure_successful": "Reconfiguration was successful."
     }
   },
@@ -66,7 +79,8 @@
       "error": {
         "already_configured": "This unit is already configured.",
         "unit_not_found": "The Omni panel has no active unit with this number.",
-        "cannot_connect": "Failed to connect to hai-proxy."
+        "cannot_connect": "Failed to connect to hai-proxy.",
+        "invalid_auth": "hai-proxy rejected the API key. Re-authenticate the integration."
       },
       "abort": {
         "reconfigure_successful": "Reconfiguration was successful."
@@ -104,7 +118,8 @@
       "error": {
         "already_configured": "This zone is already configured.",
         "zone_not_found": "The Omni panel has no active zone with this number.",
-        "cannot_connect": "Failed to connect to hai-proxy."
+        "cannot_connect": "Failed to connect to hai-proxy.",
+        "invalid_auth": "hai-proxy rejected the API key. Re-authenticate the integration."
       },
       "abort": {
         "reconfigure_successful": "Reconfiguration was successful."
@@ -163,6 +178,12 @@
   "exceptions": {
     "update_failed": {
       "message": "Could not read any unit or zone from hai-proxy."
+    },
+    "auth_failed": {
+      "message": "hai-proxy rejected the API key."
+    },
+    "api_key_missing": {
+      "message": "No hai-proxy API key is configured."
     },
     "command_failed": {
       "message": "hai-proxy failed to send the command to unit {number}."
