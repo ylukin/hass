@@ -1,0 +1,134 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "A BenQ projector is already configured on this gateway port.",
+      "reconfigure_successful": "The projector was reconfigured."
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the gateway. Check the host and port, and that nothing else is connected to this serial port: it accepts a single connection.",
+      "no_response": "The gateway accepted the connection, but the projector did not answer. Check the serial cable, and that the gateway's serial port and the projector use the same baud rate.",
+      "unknown": "Unexpected error."
+    },
+    "step": {
+      "reconfigure": {
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Host name or IP address of the GC-100 or iTach gateway.",
+          "port": "TCP port of the serial port the projector is connected to: 4999 for serial port 1, 5000 for serial port 2."
+        },
+        "title": "Reconfigure BenQ projector"
+      },
+      "user": {
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Host name or IP address of the GC-100 or iTach gateway.",
+          "port": "TCP port of the serial port the projector is connected to: 4999 for serial port 1, 5000 for serial port 2."
+        },
+        "description": "Control a BenQ projector over RS-232, through a serial port of a Global Caché GC-100 or iTach gateway.",
+        "title": "Set up BenQ projector"
+      }
+    }
+  },
+  "entity": {
+    "media_player": {
+      "projector": {
+        "state_attributes": {
+          "source": {
+            "state": {
+              "component": "Component",
+              "hdmi_1": "HDMI 1",
+              "hdmi_2": "HDMI 2",
+              "pc": "PC",
+              "s_video": "S-Video",
+              "video": "Video"
+            }
+          }
+        }
+      }
+    },
+    "select": {
+      "aspect_ratio": {
+        "name": "Aspect ratio",
+        "state": {
+          "anamorphic": "Anamorphic",
+          "auto": "Auto",
+          "letterbox": "Letterbox",
+          "ratio_4_3": "4:3",
+          "real": "Real",
+          "wide": "Wide"
+        }
+      },
+      "color_temperature": {
+        "name": "Color temperature",
+        "state": {
+          "cool": "Cool",
+          "normal": "Normal",
+          "warm": "Warm"
+        }
+      },
+      "lamp_mode": {
+        "name": "Lamp mode",
+        "state": {
+          "eco": "Economic",
+          "normal": "Normal",
+          "smart_eco": "SmartEco"
+        }
+      },
+      "picture_mode": {
+        "name": "Picture mode",
+        "state": {
+          "cinema": "Cinema",
+          "dynamic": "Dynamic",
+          "standard": "Standard",
+          "user_1": "User 1",
+          "user_2": "User 2"
+        }
+      }
+    },
+    "sensor": {
+      "lamp_hours": {
+        "name": "Lamp hours"
+      }
+    },
+    "switch": {
+      "brilliant_color": {
+        "name": "BrilliantColor"
+      }
+    }
+  },
+  "exceptions": {
+    "busy": {
+      "message": "The projector refused the command. It may be busy, or, for picture settings, have no input signal."
+    },
+    "command_failed": {
+      "message": "Sending the command to the projector failed: {error}"
+    },
+    "cooling_down": {
+      "message": "The projector is cooling down and does not accept commands until it has finished."
+    },
+    "invalid_source": {
+      "message": "Cannot select input source {invalid_source}. Valid sources: {valid_sources}."
+    },
+    "standby": {
+      "message": "The projector is in standby and only accepts being turned on."
+    },
+    "unsupported": {
+      "message": "The projector does not support this command: {error}"
+    },
+    "update_failed": {
+      "message": "Polling the projector failed: {error}"
+    },
+    "volume_unknown": {
+      "message": "The projector did not report its current volume, so it cannot be set."
+    },
+    "warming_up": {
+      "message": "The projector is warming up and does not accept commands until it has finished."
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "entity": {
+    "select": {
+      "aspect_ratio": {
+        "default": "mdi:aspect-ratio"
+      },
+      "color_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "lamp_mode": {
+        "default": "mdi:lightbulb-on-outline"
+      },
+      "picture_mode": {
+        "default": "mdi:image-filter-hdr"
+      }
+    },
+    "sensor": {
+      "lamp_hours": {
+        "default": "mdi:lightbulb-on-outline"
+      }
+    },
+    "switch": {
+      "brilliant_color": {
+        "default": "mdi:palette"
+      }
+    }
+  }
+}

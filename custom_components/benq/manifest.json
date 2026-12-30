@@ -1,9 +1,15 @@
 {
   "domain": "benq",
-  "name": "BenQ component",
-  "documentation": "https://home-assistant.io",
+  "name": "BenQ Projector (RS-232 via GC-100)",
+  "codeowners": [
+    "@ylukin"
+  ],
+  "config_flow": true,
   "dependencies": [],
-  "codeowners": [],
-  "requirements": ["pyitachip2sl==0.1"],
-  "version": "0.1"
+  "documentation": "https://github.com/ylukin/hass/tree/master/custom_components/benq",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/ylukin/hass/issues",
+  "requirements": [],
+  "version": "2.0.0"
 }
