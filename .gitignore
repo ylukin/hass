@@ -2,3 +2,4 @@ notes*
 *.pdf
 deploy.tar
 .claude/
+.DS_Store
