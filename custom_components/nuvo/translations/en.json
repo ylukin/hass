@@ -1,0 +1,123 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "A Nuvo amplifier is already configured on this gateway port.",
+      "reconfigure_successful": "The amplifier was reconfigured."
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the gateway. Check the host and port, and that nothing else is connected to this serial port: it accepts a single connection.",
+      "no_response": "The gateway accepted the connection, but the amplifier did not answer. Check the serial cable, and that the gateway's serial port is set to 57600 baud.",
+      "unknown": "Unexpected error."
+    },
+    "step": {
+      "reconfigure": {
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Host name or IP address of the GC-100 or iTach gateway.",
+          "port": "TCP port of the serial port the amplifier is connected to: 4999 for serial port 1, 5000 for serial port 2."
+        },
+        "title": "Reconfigure Nuvo amplifier"
+      },
+      "user": {
+        "data": {
+          "host": "Host",
+          "name": "Device name",
+          "port": "Port",
+          "source_1": "Source 1 name",
+          "source_2": "Source 2 name",
+          "source_3": "Source 3 name",
+          "source_4": "Source 4 name",
+          "source_5": "Source 5 name",
+          "source_6": "Source 6 name",
+          "zone_1": "Zone 1 name",
+          "zone_2": "Zone 2 name",
+          "zone_3": "Zone 3 name",
+          "zone_4": "Zone 4 name",
+          "zone_5": "Zone 5 name",
+          "zone_6": "Zone 6 name"
+        },
+        "data_description": {
+          "host": "Host name or IP address of the GC-100 or iTach gateway.",
+          "name": "Name of the amplifier device.",
+          "port": "TCP port of the serial port the amplifier is connected to: 4999 for serial port 1, 5000 for serial port 2.",
+          "source_1": "Leave blank if not used.",
+          "source_2": "Leave blank if not used.",
+          "source_3": "Leave blank if not used.",
+          "source_4": "Leave blank if not used.",
+          "source_5": "Leave blank if not used.",
+          "source_6": "Leave blank if not used.",
+          "zone_1": "Leave blank if not used.",
+          "zone_2": "Leave blank if not used.",
+          "zone_3": "Leave blank if not used.",
+          "zone_4": "Leave blank if not used.",
+          "zone_5": "Leave blank if not used.",
+          "zone_6": "Leave blank if not used."
+        },
+        "description": "Control a Nuvo Essentia E6G amplifier over RS-232, through a serial port of a Global Caché GC-100 or iTach gateway.",
+        "title": "Set up Nuvo amplifier"
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "Sending the command to zone {zone} failed: {error}"
+    },
+    "command_refused": {
+      "message": "The amplifier refused the command for zone {zone}."
+    },
+    "invalid_source": {
+      "message": "Cannot select source {invalid_source}. Valid sources: {valid_sources}."
+    },
+    "no_snapshot": {
+      "message": "There is no snapshot of zone {zone} to restore."
+    },
+    "update_failed": {
+      "message": "Polling the amplifier failed: {error}"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "name": "Device name",
+          "source_1": "Source 1 name",
+          "source_2": "Source 2 name",
+          "source_3": "Source 3 name",
+          "source_4": "Source 4 name",
+          "source_5": "Source 5 name",
+          "source_6": "Source 6 name",
+          "zone_1": "Zone 1 name",
+          "zone_2": "Zone 2 name",
+          "zone_3": "Zone 3 name",
+          "zone_4": "Zone 4 name",
+          "zone_5": "Zone 5 name",
+          "zone_6": "Zone 6 name"
+        },
+        "data_description": {
+          "name": "Name of the amplifier device.",
+          "zone_1": "Leave blank to remove the zone.",
+          "zone_2": "Leave blank to remove the zone.",
+          "zone_3": "Leave blank to remove the zone.",
+          "zone_4": "Leave blank to remove the zone.",
+          "zone_5": "Leave blank to remove the zone.",
+          "zone_6": "Leave blank to remove the zone."
+        },
+        "description": "Rename the amplifier, its zones and sources. The integration reloads when saved.",
+        "title": "Nuvo amplifier names"
+      }
+    }
+  },
+  "services": {
+    "restore": {
+      "description": "Restores the state of zones saved with the snapshot action.",
+      "name": "Restore"
+    },
+    "snapshot": {
+      "description": "Saves the state of zones, to be restored later with the restore action.",
+      "name": "Snapshot"
+    }
+  }
+}

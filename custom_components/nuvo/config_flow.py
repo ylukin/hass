@@ -1,24 +1,23 @@
-"""Config flow for Nuvo Multi-Zone Amplifier integration."""
+"""Config flow for the Nuvo Multi-Zone Amplifier integration."""
 
-from __future__ import annotations
-
-import codecs
+from collections.abc import Mapping
 import logging
-from typing import Any
+from typing import Any, override
 
-import voluptuous as vol
+import probatio
 
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
 )
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.typing import VolDictType
+from homeassistant.core import callback
+from homeassistant.helpers import selector
 
+from .api import NuvoAmplifier, NuvoCommandError, NuvoError
 from .const import (
     CONF_SOURCES,
     CONF_ZONES,
@@ -28,233 +27,175 @@ from .const import (
     SOURCE_IDS,
     ZONE_IDS,
 )
+from .gc100 import Gc100TimeoutError
 
 _LOGGER = logging.getLogger(__name__)
 
+CONNECTION_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(CONF_HOST): selector.TextSelector(),
+        probatio.Required(CONF_PORT, default=DEFAULT_PORT): probatio.Port(),
+    }
+)
+NAMES_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(CONF_NAME, default=DEFAULT_NAME): selector.TextSelector(),
+        **{
+            probatio.Optional(f"zone_{zone_id}"): selector.TextSelector()
+            for zone_id in ZONE_IDS
+        },
+        **{
+            probatio.Optional(f"source_{source_id}"): selector.TextSelector()
+            for source_id in SOURCE_IDS
+        },
+    }
+)
+USER_SCHEMA = CONNECTION_SCHEMA.extend(NAMES_SCHEMA.schema)
 
-async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
-    """Validate the user input allows us to connect.
 
-    Data has the keys from DATA_SCHEMA with values provided by the user.
-    """
-    from pyitachip2sl import ITachIP2SLSocketClient
-
-    host = data[CONF_HOST]
-    port = data[CONF_PORT]
-    timeout = 3
-
-    try:
-        # Test connection - this is sufficient verification
-        connection = await hass.async_add_executor_job(
-            ITachIP2SLSocketClient, host, port, timeout
-        )
-        _LOGGER.info("Successfully connected to iTach IP2SL at %s:%s", host, port)
-    except Exception as err:
-        _LOGGER.error("Error connecting to iTach IP2SL at %s:%s: %s", host, port, err)
-        raise CannotConnect from err
-
-    # Extract zone and source names from data
-    # Handle both UI form data (zone_1, source_1) and import data (CONF_ZONES, CONF_SOURCES)
-    if CONF_ZONES in data and isinstance(data[CONF_ZONES], dict):
-        # Import path - zones/sources already in correct format
-        zones = {int(k): v for k, v in data[CONF_ZONES].items()}
-        sources = {int(k): v for k, v in data[CONF_SOURCES].items()}
-    else:
-        # UI form path - extract from zone_1, source_1 keys
-        zones = {}
-        for zone_id in ZONE_IDS:
-            zone_key = f"zone_{zone_id}"
-            if zone_key in data and data[zone_key]:
-                zones[zone_id] = data[zone_key].strip()
-
-        sources = {}
-        for source_id in SOURCE_IDS:
-            source_key = f"source_{source_id}"
-            if source_key in data and data[source_key]:
-                sources[source_id] = data[source_key].strip()
-
-    # Return validated data
+def _names_from_input(user_input: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the entry data for the name, zone and source fields of a form."""
+    zones = {
+        zone_id: name
+        for zone_id in ZONE_IDS
+        if (name := (user_input.get(f"zone_{zone_id}") or "").strip())
+    }
+    sources = {
+        source_id: name
+        for source_id in SOURCE_IDS
+        if (name := (user_input.get(f"source_{source_id}") or "").strip())
+    }
     return {
-        CONF_NAME: data.get(CONF_NAME, DEFAULT_NAME).strip(),
-        CONF_HOST: host,
-        CONF_PORT: port,
+        CONF_NAME: (user_input.get(CONF_NAME) or DEFAULT_NAME).strip(),
         CONF_ZONES: zones,
         CONF_SOURCES: sources,
     }
 
 
-def _build_schema(
-    name: str | None = None,
-    host: str | None = None,
-    port: int = DEFAULT_PORT,
-    zones: dict[int, str] | None = None,
-    sources: dict[int, str] | None = None,
-) -> vol.Schema:
-    """Build the configuration schema."""
-    zones = zones or {}
-    sources = sources or {}
-
-    schema = {
-        vol.Optional(CONF_NAME, default=name or DEFAULT_NAME): str,
-        vol.Required(CONF_HOST, default=host or ""): str,
-        vol.Required(CONF_PORT, default=port): int,
+def _form_values(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Return form values for entry data; stored zone and source keys are strings."""
+    values: dict[str, Any] = {
+        key: data[key] for key in (CONF_NAME, CONF_HOST, CONF_PORT) if key in data
     }
+    for zone_id, name in data.get(CONF_ZONES, {}).items():
+        values[f"zone_{zone_id}"] = name
+    for source_id, name in data.get(CONF_SOURCES, {}).items():
+        values[f"source_{source_id}"] = name
+    return values
 
-    # Add zone fields
-    for zone_id in ZONE_IDS:
-        zone_key = f"zone_{zone_id}"
-        default_value = zones.get(zone_id, "")
-        schema[vol.Optional(zone_key, default=default_value)] = str
 
-    # Add source fields
-    for source_id in SOURCE_IDS:
-        source_key = f"source_{source_id}"
-        default_value = sources.get(source_id, "")
-        schema[vol.Optional(source_key, default=default_value)] = str
+async def _async_validate(host: str, port: int) -> str | None:
+    """Return an error key, or None if an amplifier answers at host:port.
 
-    return vol.Schema(schema)
+    The gateway accepts one connection per serial port, so this only works
+    while no config entry is connected to the same port.
+    """
+    amplifier = NuvoAmplifier(host, port)
+    try:
+        await amplifier.async_status(1)
+    except NuvoCommandError:
+        # "#?" still proves an amplifier is listening.
+        return None
+    except NuvoError as err:
+        _LOGGER.debug("Validating %s:%s failed: %s", host, port, err)
+        if isinstance(err.__cause__, Gc100TimeoutError):
+            return "no_response"
+        return "cannot_connect"
+    except Exception:
+        _LOGGER.exception("Unexpected error validating %s:%s", host, port)
+        return "unknown"
+    finally:
+        await amplifier.async_close()
+    return None
 
 
 class NuvoConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for Nuvo Multi-Zone Amplifier."""
+    """Set up a Nuvo amplifier on a GC-100 serial port."""
 
     VERSION = 1
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Handle the initial step."""
-        errors = {}
-
+        """Ask for the gateway's address and serial port, and the names to use."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            try:
-                info = await validate_input(self.hass, user_input)
-
-                # Create entry with validated data
-                return self.async_create_entry(
-                    title=info[CONF_NAME],
-                    data=info,
-                )
-            except CannotConnect:
-                errors["base"] = "cannot_connect"
-            except NotNuvo:
-                errors["base"] = "not_nuvo"
-            except Exception:
-                _LOGGER.exception("Unexpected exception")
-                errors["base"] = "unknown"
+            host = user_input[CONF_HOST].strip()
+            port = user_input[CONF_PORT]
+            self._async_abort_entries_match({CONF_HOST: host, CONF_PORT: port})
+            if not (error := await _async_validate(host, port)):
+                data = {
+                    CONF_HOST: host,
+                    CONF_PORT: port,
+                    **_names_from_input(user_input),
+                }
+                return self.async_create_entry(title=data[CONF_NAME], data=data)
+            errors["base"] = error
 
         return self.async_show_form(
             step_id="user",
-            data_schema=_build_schema(),
+            data_schema=self.add_suggested_values_to_schema(USER_SCHEMA, user_input),
             errors=errors,
         )
 
-    async def async_step_import(
-        self, import_data: dict[str, Any]
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Handle import from YAML configuration."""
-        _LOGGER.info("Importing Nuvo configuration from YAML")
+        """Change the gateway's address or serial port."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            host = user_input[CONF_HOST].strip()
+            port = user_input[CONF_PORT]
+            unchanged = host == entry.data[CONF_HOST] and port == entry.data[CONF_PORT]
+            if not unchanged:
+                self._async_abort_entries_match({CONF_HOST: host, CONF_PORT: port})
+            # While loaded, the entry holds the port's only connection, so a
+            # test connection to the same port would be refused.
+            if unchanged and entry.state is ConfigEntryState.LOADED:
+                error = None
+            else:
+                error = await _async_validate(host, port)
+            if error is None:
+                return self.async_update_reload_and_abort(
+                    entry, data_updates={CONF_HOST: host, CONF_PORT: port}
+                )
+            errors["base"] = error
 
-        # Convert YAML format to config entry format
-        # YAML format: zones: {1: {name: "Patio"}}
-        # Config entry format: zones: {1: "Patio"}
-        zones = {}
-        if CONF_ZONES in import_data:
-            for zone_id, zone_config in import_data[CONF_ZONES].items():
-                if isinstance(zone_config, dict) and CONF_NAME in zone_config:
-                    zones[int(zone_id)] = zone_config[CONF_NAME]
-                elif isinstance(zone_config, str):
-                    zones[int(zone_id)] = zone_config
-
-        sources = {}
-        if CONF_SOURCES in import_data:
-            for source_id, source_config in import_data[CONF_SOURCES].items():
-                if isinstance(source_config, dict) and CONF_NAME in source_config:
-                    sources[int(source_id)] = source_config[CONF_NAME]
-                elif isinstance(source_config, str):
-                    sources[int(source_id)] = source_config
-
-        # Build data dictionary
-        data = {
-            CONF_NAME: DEFAULT_NAME,  # Default name for imported configs
-            CONF_HOST: import_data[CONF_HOST],
-            CONF_PORT: import_data.get(CONF_PORT, DEFAULT_PORT),
-            CONF_ZONES: zones,
-            CONF_SOURCES: sources,
-        }
-
-        # Validate connection
-        try:
-            await validate_input(self.hass, data)
-        except Exception as err:
-            _LOGGER.error("Failed to import Nuvo configuration: %s", err)
-            return self.async_abort(reason="cannot_connect")
-
-        # Create entry
-        return self.async_create_entry(
-            title=f"{DEFAULT_NAME} (imported)",
-            data=data,
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                CONNECTION_SCHEMA, user_input or entry.data
+            ),
+            errors=errors,
         )
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> NuvoOptionsFlowHandler:
-        """Define the config flow to handle options."""
+    @override
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Return the flow to rename the amplifier, its zones and sources."""
         return NuvoOptionsFlowHandler()
 
 
 class NuvoOptionsFlowHandler(OptionsFlow):
-    """Handle Nuvo options flow."""
+    """Rename the amplifier, its zones and sources."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Manage the options."""
+        """Show the names; a blank zone is removed."""
         if user_input is not None:
-            # Extract zones and sources from user input
-            zones = {}
-            for zone_id in ZONE_IDS:
-                zone_key = f"zone_{zone_id}"
-                if zone_key in user_input and user_input[zone_key]:
-                    zones[zone_id] = user_input[zone_key].strip()
-
-            sources = {}
-            for source_id in SOURCE_IDS:
-                source_key = f"source_{source_id}"
-                if source_key in user_input and user_input[source_key]:
-                    sources[source_id] = user_input[source_key].strip()
-
-            # Update config entry data (not options, since zones/sources are core data)
+            # Zone and source names are entry data; the update listener reloads.
             self.hass.config_entries.async_update_entry(
                 self.config_entry,
-                data={
-                    **self.config_entry.data,
-                    CONF_NAME: user_input.get(CONF_NAME, DEFAULT_NAME).strip(),
-                    CONF_ZONES: zones,
-                    CONF_SOURCES: sources,
-                },
+                data={**self.config_entry.data, **_names_from_input(user_input)},
             )
-
-            return self.async_create_entry(title="", data={})
-
-        # Get current configuration
-        current_name = self.config_entry.data.get(CONF_NAME, DEFAULT_NAME)
-        current_zones = self.config_entry.data.get(CONF_ZONES, {})
-        current_sources = self.config_entry.data.get(CONF_SOURCES, {})
+            return self.async_create_entry(data={})
 
         return self.async_show_form(
             step_id="init",
-            data_schema=_build_schema(
-                name=current_name,
-                zones=current_zones,
-                sources=current_sources,
+            data_schema=self.add_suggested_values_to_schema(
+                NAMES_SCHEMA, _form_values(self.config_entry.data)
             ),
         )
-
-
-class CannotConnect(HomeAssistantError):
-    """Error to indicate we cannot connect."""
-
-
-class NotNuvo(HomeAssistantError):
-    """Error to indicate device is not a Nuvo E6G."""
