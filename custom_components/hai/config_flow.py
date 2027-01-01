@@ -36,12 +36,16 @@ from .api import (
     base_url_from_host,
 )
 from .const import (
+    CONF_SENSOR_TYPE,
     CONF_UNIT_ID,
     CONF_UNIT_TYPE,
     CONF_ZONE_ID,
     DOMAIN,
     MAX_ID,
     MIN_ID,
+    SENSOR_TYPE_TEMPERATURE,
+    SENSOR_TYPES,
+    SUBENTRY_TYPE_SENSOR,
     SUBENTRY_TYPE_UNIT,
     SUBENTRY_TYPE_ZONE,
     UNIT_TYPE_SWITCH,
@@ -104,6 +108,21 @@ UNIT_OPTIONS_SCHEMA = probatio.Schema(
         probatio.Required(CONF_UNIT_TYPE): UNIT_TYPE_SELECTOR,
     }
 )
+SENSOR_TYPE_SELECTOR = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=SENSOR_TYPES,
+        mode=selector.SelectSelectorMode.LIST,
+        translation_key=CONF_SENSOR_TYPE,
+    )
+)
+SENSOR_OPTIONS_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(CONF_NAME): selector.TextSelector(),
+        probatio.Required(
+            CONF_SENSOR_TYPE, default=SENSOR_TYPE_TEMPERATURE
+        ): SENSOR_TYPE_SELECTOR,
+    }
+)
 ZONE_OPTIONS_SCHEMA = probatio.Schema(
     {
         probatio.Optional(CONF_NAME): selector.TextSelector(),
@@ -135,6 +154,15 @@ def _zone_subentry(
     }
 
 
+def _sensor_subentry(zone_id: int, name: str, sensor_type: str) -> ConfigSubentryData:
+    return {
+        "subentry_type": SUBENTRY_TYPE_SENSOR,
+        "unique_id": f"{SUBENTRY_TYPE_SENSOR}_{zone_id}",
+        "title": name,
+        "data": {CONF_ZONE_ID: zone_id, CONF_SENSOR_TYPE: sensor_type},
+    }
+
+
 class HaiConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up a hai-proxy host."""
 
@@ -146,10 +174,11 @@ class HaiConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        """Return the subentry types: Omni units and zones."""
+        """Return the subentry types: Omni units, zones and sensors."""
         return {
             SUBENTRY_TYPE_UNIT: UnitSubentryFlow,
             SUBENTRY_TYPE_ZONE: ZoneSubentryFlow,
+            SUBENTRY_TYPE_SENSOR: SensorSubentryFlow,
         }
 
     async def _async_validate(self, host: str, api_key: str) -> str | None:
@@ -475,6 +504,75 @@ class ZoneSubentryFlow(_HaiSubentryFlow):
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
                 ZONE_OPTIONS_SCHEMA,
+                {CONF_NAME: subentry.title, **subentry.data},
+            ),
+            description_placeholders={"zone_id": str(subentry.data[CONF_ZONE_ID])},
+        )
+
+
+class SensorSubentryFlow(_HaiSubentryFlow):
+    """Add or change an Omni temperature or humidity sensor."""
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Add a sensor."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            zone_id = int(user_input[CONF_ZONE_ID])
+            unique_id = f"{SUBENTRY_TYPE_SENSOR}_{zone_id}"
+            panel_name: str | None = None
+            if self._is_configured(unique_id):
+                errors[CONF_ZONE_ID] = "already_configured"
+            else:
+                try:
+                    panel_name = (await self._client().get_temperature(zone_id)).name
+                except HaiProxyNotFoundError:
+                    errors[CONF_ZONE_ID] = "sensor_not_found"
+                except HaiProxyAuthError:
+                    errors["base"] = "invalid_auth"
+                except HaiProxyError:
+                    errors["base"] = "cannot_connect"
+            if not errors:
+                name = (user_input.get(CONF_NAME) or "").strip() or panel_name
+                sub = _sensor_subentry(
+                    zone_id, name or f"Zone {zone_id}", user_input[CONF_SENSOR_TYPE]
+                )
+                return self.async_create_entry(
+                    title=sub["title"], data=sub["data"], unique_id=sub["unique_id"]
+                )
+
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema(
+                    {probatio.Required(CONF_ZONE_ID): NUMBER_SELECTOR}
+                ).extend(SENSOR_OPTIONS_SCHEMA.schema),
+                user_input,
+            ),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Rename a sensor or change what it measures."""
+        entry = self._get_entry()
+        subentry = self._get_reconfigure_subentry()
+
+        if user_input is not None:
+            # The update listener reloads the entry.
+            return self.async_update_and_abort(
+                entry,
+                subentry,
+                title=(user_input.get(CONF_NAME) or "").strip() or subentry.title,
+                data_updates={CONF_SENSOR_TYPE: user_input[CONF_SENSOR_TYPE]},
+            )
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                SENSOR_OPTIONS_SCHEMA,
                 {CONF_NAME: subentry.title, **subentry.data},
             ),
             description_placeholders={"zone_id": str(subentry.data[CONF_ZONE_ID])},

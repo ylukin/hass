@@ -15,7 +15,7 @@ from .coordinator import HaiCoordinator
 
 
 class HaiEntity(CoordinatorEntity[HaiCoordinator]):
-    """An Omni unit or zone; each one is its own device below the panel."""
+    """An Omni unit, zone or sensor; each one is its own device below the panel."""
 
     _attr_has_entity_name = True
     _attr_name = None
@@ -119,3 +119,19 @@ class HaiZoneEntity(HaiEntity):
     def available(self) -> bool:
         """Return if the zone's last poll succeeded."""
         return super().available and self._number in self.coordinator.data.zones
+
+
+class HaiSensorEntity(HaiEntity):
+    """A zone that reports a temperature (or humidity) reading."""
+
+    def __init__(
+        self, coordinator: HaiCoordinator, subentry: ConfigSubentry, number: int
+    ) -> None:
+        """Initialize the sensor."""
+        # Its own kind, so a zone can also be set up as a binary sensor.
+        super().__init__(coordinator, subentry, "sensor", number)
+
+    @property
+    def available(self) -> bool:
+        """Return if the sensor's last poll succeeded."""
+        return super().available and self._number in self.coordinator.data.sensors

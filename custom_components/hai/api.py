@@ -24,7 +24,7 @@ class HaiProxyError(Exception):
 
 
 class HaiProxyNotFoundError(HaiProxyError):
-    """Raised when the unit or zone is not configured on the Omni panel."""
+    """Raised when the unit, zone or temperature is not on the Omni panel."""
 
 
 class HaiProxyAuthError(HaiProxyError):
@@ -45,6 +45,15 @@ class ZoneState:
 
     name: str | None
     status: str
+
+
+@dataclass(slots=True)
+class TemperatureState:
+    """Reading of a temperature (or humidity) zone, from one raw panel byte."""
+
+    name: str | None
+    fahrenheit: int
+    celsius: float
 
 
 def base_url_from_host(host: str) -> str:
@@ -120,6 +129,19 @@ class HaiProxyClient:
             raise HaiProxyError(f"Unexpected zone response {data!r}") from err
         name = data.get("name")
         return ZoneState(name=name.strip() if name else None, status=status)
+
+    async def get_temperature(self, zone_id: int) -> TemperatureState:
+        """Return the reading of a temperature or humidity zone."""
+        data = await self._request("GET", f"temp/{zone_id}")
+        try:
+            fahrenheit = int(data["temperature_f"])
+            celsius = float(data["temperature_c"])
+        except (KeyError, TypeError, ValueError) as err:
+            raise HaiProxyError(f"Unexpected temperature response {data!r}") from err
+        name = data.get("name")
+        return TemperatureState(
+            name=name.strip() if name else None, fahrenheit=fahrenheit, celsius=celsius
+        )
 
     async def turn_on(self, unit_id: int) -> int:
         """Turn a unit on; return the resulting unit status."""

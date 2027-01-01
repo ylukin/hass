@@ -124,6 +124,48 @@
       "abort": {
         "reconfigure_successful": "Reconfiguration was successful."
       }
+    },
+    "sensor": {
+      "entry_type": "Sensor",
+      "initiate_flow": {
+        "user": "Add sensor",
+        "reconfigure": "Edit sensor"
+      },
+      "step": {
+        "user": {
+          "title": "Add Omni temperature or humidity sensor",
+          "description": "Add a zone that reports a temperature, such as an auxiliary temperature sensor, an outdoor temperature sensor or a humidity sensor.",
+          "data": {
+            "zone_id": "Zone number",
+            "name": "Name",
+            "sensor_type": "Measures"
+          },
+          "data_description": {
+            "zone_id": "Zone (or thermostat) number as programmed in the Omni panel.",
+            "name": "Leave empty to use the name stored in the panel.",
+            "sensor_type": "Omni humidity sensors report in the temperature format, where the Fahrenheit value is the relative humidity in %. Choose Humidity for them."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit sensor {zone_id}",
+          "data": {
+            "name": "Name",
+            "sensor_type": "Measures"
+          },
+          "data_description": {
+            "sensor_type": "Omni humidity sensors report in the temperature format, where the Fahrenheit value is the relative humidity in %. Choose Humidity for them."
+          }
+        }
+      },
+      "error": {
+        "already_configured": "This sensor is already configured.",
+        "sensor_not_found": "The Omni panel reports no temperature for this number, or hai-proxy is too old to serve temperatures.",
+        "cannot_connect": "Failed to connect to hai-proxy.",
+        "invalid_auth": "hai-proxy rejected the API key. Re-authenticate the integration."
+      },
+      "abort": {
+        "reconfigure_successful": "Reconfiguration was successful."
+      }
     }
   },
   "selector": {
@@ -132,6 +174,12 @@
         "dimmer": "Dimmable light",
         "light": "On/off light",
         "switch": "Switch"
+      }
+    },
+    "sensor_type": {
+      "options": {
+        "temperature": "Temperature",
+        "humidity": "Humidity"
       }
     },
     "device_class": {
@@ -177,7 +225,7 @@
   },
   "exceptions": {
     "update_failed": {
-      "message": "Could not read any unit or zone from hai-proxy."
+      "message": "Could not read any unit, zone or sensor from hai-proxy."
     },
     "auth_failed": {
       "message": "hai-proxy rejected the API key."
